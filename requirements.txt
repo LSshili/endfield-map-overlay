@@ -1,0 +1,5 @@
+pywebview>=6.2,<7
+mss>=10.2,<11
+numpy>=1.26,<3
+opencv-python>=4.9,<6
+pillow>=10.1,<14

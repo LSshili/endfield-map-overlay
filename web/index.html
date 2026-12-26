@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>终末地资源地图</title>
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="titlebar" class="pywebview-drag-region">
+  <span class="logo">◆</span>
+  <select id="region" title="切换区域"></select>
+  <span id="progress" class="muted"></span>
+  <div class="spacer pywebview-drag-region"></div>
+  <input id="opacity" type="range" min="0.2" max="1" step="0.05" value="1" title="窗口不透明度 (Ctrl+Alt+↑/↓)">
+  <button id="btn-panel" title="筛选面板">☰</button>
+  <button id="btn-pin" class="on" title="窗口置顶">📌</button>
+  <button id="btn-through" title="鼠标穿透 (Ctrl+Alt+T 切换)">🖱</button>
+  <button id="btn-min" title="最小化">—</button>
+  <button id="btn-close" title="关闭">✕</button>
+</header>
+
+<main>
+  <aside id="panel">
+    <section id="overlay" hidden>
+      <div class="mode-head">
+        <label><input id="game-enabled" type="checkbox" role="switch"> 游戏内标记</label>
+        <button id="guide-open">使用说明</button>
+      </div>
+      <div id="tracking" role="status"></div>
+      <div class="game-hint small">悬停预览位置，单击固定详情</div>
+      <div id="last-match" class="small muted" hidden></div>
+      <button id="unbind" hidden>解除窗口绑定</button>
+      <div id="failed-keys" class="small" hidden></div>
+    </section>
+    <div class="row">
+      <input id="search" type="search" placeholder="搜索类型，如宝箱、醚质…">
+    </div>
+    <div class="row opts">
+      <label><input type="checkbox" id="hide-collected"> 隐藏已收集</label>
+      <label><input type="checkbox" id="satellite"> 卫星图</label>
+    </div>
+    <div class="row opts">
+      <button id="btn-chests">只看宝箱</button>
+      <button id="btn-preset">宝箱+醚质</button>
+      <button id="btn-none">清空</button>
+    </div>
+    <div id="types"></div>
+    <div class="row foot muted">
+      <button id="btn-export">导出进度</button>
+      <button id="btn-import">导入进度</button>
+      <input id="file-import" type="file" accept=".json" hidden>
+    </div>
+    <div class="foot muted small">
+      左键点位查看详情，<b>右键点位</b>快速标记已收集。<br>
+      Ctrl+Alt+M 显示/隐藏 · Ctrl+Alt+T 鼠标穿透<br>
+      数据来源：<a href="#" id="src-link">Open Endfield Map (AGPL-3.0)</a>
+    </div>
+  </aside>
+  <div id="map"></div>
+</main>
+<dialog id="guide">
+  <form method="dialog"><button aria-label="关闭说明">✕</button></form>
+  <h2>游戏内标记</h2>
+  <p>选择与游戏相同的区域，勾选宝箱等点位。切回窗口化或无边框游戏，打开大地图。识别成功后标记会自动跟随拖动和缩放。</p>
+  <p>鼠标悬停在标记上可预览名称、地图坐标和局部地图。单击固定详情，再点同一标记、点空白处或拖动地图即可收起。地图坐标向右为 X，向下为 Y。</p>
+  <p>图层允许鼠标穿透，游戏也会收到点击。切回游戏时本窗口会自动最小化，关闭大地图或切出游戏后标记自动隐藏。</p>
+  <dl>
+    <dt>Ctrl + Alt + X</dt><dd>切换鼠标下点位的收集状态</dd>
+    <dt>Ctrl + Alt + O</dt><dd>开关游戏内标记</dd>
+    <dt>Ctrl + Alt + M</dt><dd>调出或隐藏本窗口</dd>
+    <dt>Ctrl + Alt + B</dt><dd>绑定前台窗口，再按解除</dd>
+  </dl>
+  <p>没有标记时，先核对区域和筛选，适当缩小地图、收起遮挡面板。如果游戏标题无法识别，可在游戏里按绑定快捷键。绑定只在本次运行有效。</p>
+  <p class="muted">仅在游戏或绑定窗口位于前台时匹配画面。画面不保存、不上传。局部地图来自本地缓存，楼层需自行确认。</p>
+</dialog>
+<div id="through-tip" hidden>鼠标穿透中 · 按 Ctrl+Alt+T 恢复操作</div>
+<div id="grip" title="拖动调整窗口大小"></div>
+
+<script src="lib/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
