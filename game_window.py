@@ -85,7 +85,7 @@ def cursor():
 
 
 def left_down():
-    # 只观察当前按钮状态。透明窗口不截获、模拟或转发游戏输入。
+    # 仅观察地图拖动状态，不模拟或转发游戏输入。
     return bool(_key_state(1) & 0x8000)
 
 
@@ -107,6 +107,34 @@ _register = _bind(user, 'RegisterRawInputDevices', w.BOOL, ct.POINTER(_Device), 
 _read_packet = _bind(user, 'GetRawInputData', w.UINT, w.HANDLE, w.UINT, w.LPVOID,
                      ct.POINTER(w.UINT), w.UINT)
 _dispatch = _bind(user, 'DispatchMessageW', ct.c_ssize_t, ct.POINTER(w.MSG))
+_default_proc = _bind(user, 'DefWindowProcW', ct.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+_wndproc = ct.WINFUNCTYPE(ct.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+_instance = _bind(ct.WinDLL('kernel32'), 'GetModuleHandleW', w.HMODULE, w.LPCWSTR)(None)
+_hand = _bind(user, 'LoadCursorW', w.HANDLE, w.HINSTANCE, ct.c_void_p)(None, 32649)
+
+
+class _WindowClass(ct.Structure):
+    _fields_ = [('style', w.UINT), ('procedure', _wndproc), ('class_extra', ct.c_int),
+                ('window_extra', ct.c_int), ('instance', w.HINSTANCE), ('icon', w.HANDLE),
+                ('cursor', w.HANDLE), ('background', w.HANDLE), ('menu', w.LPCWSTR),
+                ('name', w.LPCWSTR)]
+
+
+@_wndproc
+def _marker_proc(hwnd, message, wp, lp):
+    if message == 0x0021:  # WM_MOUSEACTIVATE
+        return 3  # MA_NOACTIVATE，接收图标点击但不切走游戏焦点。
+    return _default_proc(hwnd, message, wp, lp)
+
+
+@lru_cache(maxsize=1)
+def _marker_class():
+    name = 'EndfieldMapOverlay.Markers'
+    wc = _WindowClass(0, _marker_proc, 0, 0, _instance, None, _hand, None, None, name)
+    register = _bind(user, 'RegisterClassW', w.WORD, ct.POINTER(_WindowClass))
+    if not register(ct.byref(wc)) and ct.get_last_error() != 1410:
+        raise ct.WinError(ct.get_last_error())
+    return name
 
 
 def _mouse_edge(handle):
@@ -152,19 +180,23 @@ def sprite(kind, color, done, size):
 
 
 class MarkerWindow:
-    def __init__(self):
-        # WS_EX_LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE | TOPMOST, WS_POPUP
-        self.hwnd = _create(0x080800A8, 'STATIC', '资源点图层', 0x80000000,
-                            0, 0, 1, 1, None, None, None, None)
+    def __init__(self, pass_through=False):
+        # 分层窗的全透明像素由系统穿透。图标和详情卡片可直接接收鼠标消息。
+        # WS_EX_LAYERED | TOOLWINDOW | NOACTIVATE | TOPMOST, WS_POPUP
+        style = 0x08080088 | (0x20 if pass_through else 0)
+        self.hwnd = _create(style, _marker_class(), '方位指引' if pass_through else '资源点图层', 0x80000000,
+                            0, 0, 1, 1, None, None, _instance, None)
         if not self.hwnd:
             raise ct.WinError(ct.get_last_error())
         self.dc = _dc(None)
         self.bitmap = self.pixels = self.last = None
+        self.translation = (0, 0)
         self.visible = False
         self.listening = False
+        self.tap = None
 
     def listen(self, active):
-        # 仅大地图可见时订阅鼠标。保留常规输入，游戏仍正常接收拖动和点击。
+        # 仅大地图可见时订阅鼠标，跟随从空白区域开始的地图拖动。
         if active == self.listening:
             return
         device = _Device(1, 2, 0x100 if active else 1, self.hwnd if active else None)
@@ -189,12 +221,32 @@ class MarkerWindow:
         raw = (ct.c_ubyte * (width * height * 4)).from_address(bits.value)
         self.pixels = np.ctypeslib.as_array(raw).reshape(height, width, 4)
 
+    def _move_layer(self, box, markers, size):
+        """平移整张已合成的透明图层，避免每次鼠标移动都提交全屏像素。"""
+        if not self.visible or self.last is None:
+            return False
+        previous_box, previous, previous_size, card = self.last
+        if previous_box != box or previous_size != size or card or len(previous) != len(markers):
+            return False
+        dx, dy = markers[0][0] - previous[0][0], markers[0][1] - previous[0][1]
+        if any(b[0]-a[0] != dx or b[1]-a[1] != dy or a[2:] != b[2:]
+               for a, b in zip(previous, markers)):
+            return False
+        tx, ty = self.translation[0] + dx, self.translation[1] + dy
+        if _position(self.hwnd, None, box[0]+tx, box[1]+ty, 0, 0, 0x15):
+            self.translation = tx, ty
+            return True
+        return False
+
     def draw(self, box, markers, size, card=None):
         if not markers:
             self.hide()
             return
-        snapshot = box, markers, size, card[:3] if card else None
+        snapshot = box, markers, size, (card[:3], id(card[3])) if card else None
         if self.visible and snapshot == self.last:
+            return
+        if card is None and self._move_layer(box, markers, size):
+            self.last = snapshot
             return
         left, top, width, height = box
         if self.pixels is None or self.pixels.shape[:2] != (height, width):
@@ -212,10 +264,24 @@ class MarkerWindow:
             h, w_ = bitmap.shape[:2]
             dest = self.pixels[y:y+h, x:x+w_]
             np.copyto(dest, bitmap, where=bitmap[:, :, 3:] > 0)
+        self._present(left, top, width, height, snapshot)
+
+    def draw_guide(self, x, y, pixels):
+        h, w_ = pixels.shape[:2]
+        snapshot = (x, y, id(pixels))
+        if self.visible and self.last == snapshot:
+            return
+        if self.pixels is None or self.pixels.shape[:2] != (h, w_):
+            self._resize(w_, h)
+        np.copyto(self.pixels, pixels)
+        self._present(x-w_//2, y-h//2, w_, h, snapshot)
+
+    def _present(self, left, top, width, height, snapshot):
         blend = (ct.c_ubyte * 4)(0, 0, 255, 1)
         if not _layer(self.hwnd, None, w.POINT(left, top), w.SIZE(width, height),
                       self.dc, w.POINT(0, 0), 0, blend, 2):
             raise ct.WinError(ct.get_last_error())
+        self.translation = (0, 0)
         if not self.visible:
             # SWP_NOMOVE | NOSIZE | NOACTIVATE | SHOWWINDOW
             _position(self.hwnd, -1, 0, 0, 0, 0, 0x53)
@@ -229,8 +295,11 @@ class MarkerWindow:
 
     def pump(self):
         edges = []
+        self.tap = None
         msg = w.MSG()
         while user.PeekMessageW(ct.byref(msg), None, 0, 0, 1):
+            if self.visible and msg.message == 0x0201 and msg.hWnd == self.hwnd:  # WM_LBUTTONDOWN
+                self.tap = (msg.pt.x, msg.pt.y)
             if self.listening and msg.message == 0xFF:  # WM_INPUT
                 down = _mouse_edge(msg.lParam)
                 if down is not None:

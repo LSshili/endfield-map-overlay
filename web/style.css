@@ -78,9 +78,25 @@ input[type=checkbox] { accent-color: #f2c94c; cursor: pointer; }
 #map { flex: 1; background: #0e0f12; }
 .leaflet-container { background: #0e0f12; font: inherit; }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: #1f2329; color: #e6e6e6; }
-.leaflet-popup-content { margin: 10px 12px; }
+.leaflet-popup-content { margin: 10px 12px; max-height: calc(100vh - 88px); overflow-y: auto; }
 .pop-title { font-weight: bold; color: #f2c94c; font-size: 14px; }
 .pop-btn { margin-top: 6px; }
+.nav-btn, #stop-nav { border-color: #467e7f; color: #78efe6; margin-top: 6px; }
+.nav-btn { margin-left: 5px; }
+.scene { width: clamp(165px, 44vw, 284px); margin-top: 8px; --preview: min(25vw, 27vh, 160px); }
+.scene:not(.empty) { min-height: calc(var(--preview) + 28px); }
+.scene-zoom { width: 100%; border: 0; padding: 0; background: #111419; cursor: zoom-in; vertical-align: top; }
+.scene-zoom img { display: block; width: 100%; height: var(--preview); object-fit: contain; }
+.scene-controls { display: flex; align-items: center; min-height: 22px; justify-content: space-between;
+  color: #bdc7d3; font-size: 12px; margin-top: 4px; }
+.scene-next { padding: 1px 5px; color: #f2c94c; }
+#photo-view { color: #e5e9ee; background: #171a20; width: min(96vw, 1550px); padding: 8px;
+  border: 1px solid #555b63; border-radius: 8px; }
+#photo-view::backdrop { background: #000c; }
+#photo-view form { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+#photo-title { flex: 1; }
+#photo-next { color: #f2c94c; flex: none; }
+#photo-large { display: block; object-fit: contain; max-height: 77vh; width: 100%; cursor: zoom-out; }
 .leaflet-control-zoom a { background: #262a31 !important; color: #e6e6e6 !important; border-color: #353b44 !important; }
 
 #through-tip { position: fixed; left: 50%; top: 40px; transform: translateX(-50%); z-index: 2000;

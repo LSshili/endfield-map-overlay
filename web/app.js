@@ -22,6 +22,7 @@
     panel: true, onTop: true, opacity: 1, views: {}, collapsed: {},
   };
   let map, tileLayer, markerLayer, renderer;
+  let destination = '', inGame = false;
   const markerById = new Map();
 
   // ------------------------------------------------------------ 存储
@@ -70,8 +71,17 @@
     markerLayer = L.layerGroup().addTo(map);
     map.on('moveend zoomend', saveState);
     map.on('popupopen', (e) => {
-      const btn = e.popup.getElement().querySelector('.pop-btn');
+      const el = e.popup.getElement();
+      const btn = el.querySelector('.pop-btn');
       if (btn) btn.onclick = () => { toggleCollected(btn.dataset.id); map.closePopup(); };
+      const nav = el.querySelector('.nav-btn');
+      if (nav) nav.onclick = async () => {
+        await flushState();
+        await window.pywebview.api.navigate(nav.dataset.id);
+        onNativeState(await window.pywebview.api.get_native_state(revision));
+      };
+      const gallery = el.querySelector('.scene');
+      if (gallery) openGallery(gallery, btn.dataset.id, el.querySelector('.pop-title').textContent);
     });
   }
 
@@ -132,7 +142,80 @@
       <div class="muted">${cat ? cat.name : ''} · ${DB.regions[m[4]].name}</div>
       <div>地图坐标　X ${m[2].toFixed(2)}　Y ${(-m[1]).toFixed(2)}</div>
       <div class="muted small">ID ${m[0]}</div>
-      <button class="pop-btn ${done ? '' : 'on'}" data-id="${m[0]}">${done ? '取消已收集' : '✔ 标记已收集'}</button>`;
+      <div class="scene">
+        <button class="scene-zoom" title="放大实景图" hidden><img alt="点位实景图"></button>
+        <div class="scene-controls">
+          <span role="status">正在加载实景图…</span>
+          <button class="scene-next" hidden>下一张 ›</button>
+        </div>
+      </div>
+      <button class="pop-btn ${done ? '' : 'on'}" data-id="${m[0]}">${done ? '取消已收集' : '✔ 标记已收集'}</button>
+      <button class="nav-btn" data-id="${m[0]}" ${inGame ? '' : 'hidden'}>${destination === m[0] ? '停止导航' : '导航到这里'}</button>`;
+  }
+
+  function openGallery(box, mid, name) {
+    const status = box.querySelector('[role=status]');
+    const zoom = box.querySelector('.scene-zoom');
+    const next = box.querySelector('.scene-next');
+    const img = zoom.querySelector('img');
+    const viewer = $('#photo-view');
+    const large = $('#photo-large');
+    const largeNext = $('#photo-next');
+    let url, timer, total = 0, closed = false;
+    function showStatus(text) {
+      status.textContent = text;
+      $('#photo-title').textContent = name + '　' + text;
+    }
+    const cleanup = () => {
+      closed = true;
+      clearTimeout(timer);
+      if (url) URL.revokeObjectURL(url);
+      if (viewer.open) viewer.close();
+      large.removeAttribute('src');
+      largeNext.onclick = null;
+    };
+    map.once('popupclose', cleanup);
+    zoom.onclick = () => {
+      large.src = img.src;
+      viewer.showModal();
+    };
+    large.onclick = () => viewer.close();
+    async function load(page) {
+      next.hidden = largeNext.hidden = true;
+      showStatus('正在加载实景图…');
+      try {
+        const res = await fetch(`/scene/${mid}/${page}`, { headers: { 'X-Map-Scene': '1' } });
+        if (closed || !box.isConnected) return;
+        const state = res.headers.get('X-Scene-State');
+        if (state === 'loading') {
+          timer = setTimeout(() => load(page), 280);
+          return;
+        }
+        if (state === 'missing' && !url) {
+          showStatus('此点位暂无实景图');
+          box.classList.add('empty');
+          return;
+        }
+        if (state !== 'ready') throw Error('photo unavailable');
+        const blob = await res.blob();
+        if (closed || !box.isConnected) return;
+        if (url) URL.revokeObjectURL(url);
+        img.src = url = URL.createObjectURL(blob);
+        if (viewer.open) large.src = url;
+        zoom.hidden = false;
+        total = +res.headers.get('X-Scene-Count');
+        const i = +res.headers.get('X-Scene-Page');
+        const source = res.headers.get('X-Scene-Source') === 'gs' ? '游民星空' : 'EndfieldTools';
+        showStatus(source + ' · ' + (i + 1) + ' / ' + total);
+      } catch {
+        if (closed) return;
+        showStatus(url ? '第 ' + (page + 1) + ' 张暂不可用' : '实景图加载失败，请稍后重试');
+        if (!url) box.classList.add('empty');
+      }
+      next.hidden = largeNext.hidden = total <= 1;
+      next.onclick = largeNext.onclick = () => load((page + 1) % total);
+    }
+    load(0);
   }
 
   function toggleCollected(id) {
@@ -231,6 +314,15 @@
     $('#btn-through').classList.toggle('on', s.clickThrough);
     $('#through-tip').hidden = !s.clickThrough;
     $('#game-enabled').checked = s.overlay;
+    inGame = s.overlay;
+    destination = s.destination;
+    $('#stop-nav').hidden = !destination;
+    $('#stop-nav').textContent = '停止导航 · ' + s.destinationName;
+    const nav = document.querySelector('.nav-btn');
+    if (nav) {
+      nav.hidden = !inGame;
+      nav.textContent = nav.dataset.id === destination ? '停止导航' : '导航到这里';
+    }
     $('#tracking').textContent = s.overlay ? s.tracking : '游戏内标记已关闭';
     $('#overlay').classList.toggle('active', s.overlay);
     $('#last-match').hidden = !s.lastMatch || !s.overlay;
@@ -383,6 +475,7 @@
       };
       $('#guide-open').onclick = () => $('#guide').showModal();
       $('#unbind').onclick = async () => { await api.unbind(); await sync(); };
+      $('#stop-nav').onclick = async () => { await api.navigate(null); await sync(); };
       addEventListener('blur', () => { if (saveTimer) flushState(); });
       addEventListener('focus', sync);
       await sync();

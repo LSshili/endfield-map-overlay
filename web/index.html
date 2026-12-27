@@ -28,7 +28,8 @@
         <button id="guide-open">使用说明</button>
       </div>
       <div id="tracking" role="status"></div>
-      <div class="game-hint small">悬停预览位置，单击固定详情</div>
+      <div class="game-hint small">单击标记查看实景、导航或记录收集</div>
+      <button id="stop-nav" hidden></button>
       <div id="last-match" class="small muted" hidden></div>
       <button id="unbind" hidden>解除窗口绑定</button>
       <div id="failed-keys" class="small" hidden></div>
@@ -63,16 +64,26 @@
   <form method="dialog"><button aria-label="关闭说明">✕</button></form>
   <h2>游戏内标记</h2>
   <p>选择与游戏相同的区域，勾选宝箱等点位。切回窗口化或无边框游戏，打开大地图。识别成功后标记会自动跟随拖动和缩放。</p>
-  <p>鼠标悬停在标记上可预览名称、地图坐标和局部地图。单击固定详情，再点同一标记、点空白处或拖动地图即可收起。地图坐标向右为 X，向下为 Y。</p>
-  <p>图层允许鼠标穿透，游戏也会收到点击。切回游戏时本窗口会自动最小化，关闭大地图或切出游戏后标记自动隐藏。</p>
+  <p>悬停预览局部地图。单击标记查看实景图和坐标，多张图片时点击图片翻页。黄色按钮可标记或取消已收集。再点标记或点卡片右上角 × 即可收起。坐标向右为 X，向下为 Y。</p>
+  <p>点击「导航到这里」，关掉大地图。左上角小地图识别成功后，青色箭头指向目标，圆环表示已到附近。仅指示直线方向，不判断高低差和障碍。请使用默认大小、北向朝上的小地图。</p>
+  <p>点击同一点位的「停止导航」或本窗口的停止按钮可结束指引。标记目标已收集、切换区域或关闭游戏内标记也会停止导航。</p>
+  <p>图标和详情卡片可直接点击。请从地图空白处开始拖动。切回游戏时本窗口会自动最小化，关闭大地图或切出游戏后标记自动隐藏。</p>
   <dl>
+    <dt>Ctrl + Alt + I</dt><dd>查看指针下的实景图或翻页</dd>
     <dt>Ctrl + Alt + X</dt><dd>切换鼠标下点位的收集状态</dd>
     <dt>Ctrl + Alt + O</dt><dd>开关游戏内标记</dd>
     <dt>Ctrl + Alt + M</dt><dd>调出或隐藏本窗口</dd>
     <dt>Ctrl + Alt + B</dt><dd>绑定前台窗口，再按解除</dd>
   </dl>
   <p>没有标记时，先核对区域和筛选，适当缩小地图、收起遮挡面板。如果游戏标题无法识别，可在游戏里按绑定快捷键。绑定只在本次运行有效。</p>
-  <p class="muted">仅在游戏或绑定窗口位于前台时匹配画面。画面不保存、不上传。局部地图来自本地缓存，楼层需自行确认。</p>
+  <p class="muted">仅在游戏或绑定窗口位于前台时匹配画面，画面不保存、不上传。打开实景图会按公开点位编号查询游民星空或 EndfieldTools，图片缓存在本机。无配图时保留坐标和局部地图。</p>
+</dialog>
+<dialog id="photo-view">
+  <form method="dialog"><span id="photo-title"></span>
+    <button type="button" id="photo-next" hidden>下一张 ›</button>
+    <button aria-label="关闭大图">✕</button>
+  </form>
+  <img id="photo-large" alt="放大的点位实景图">
 </dialog>
 <div id="through-tip" hidden>鼠标穿透中 · 按 Ctrl+Alt+T 恢复操作</div>
 <div id="grip" title="拖动调整窗口大小"></div>

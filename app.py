@@ -9,6 +9,7 @@
     Ctrl+Alt+O  开关游戏大地图标记
     Ctrl+Alt+B  绑定当前前台窗口，再按解除
     Ctrl+Alt+X  切换鼠标下的标记收集状态
+    Ctrl+Alt+I  显示实景图或查看下一张
 依靠屏幕图像定位，不注入游戏、不读写游戏内存。
 """
 import ctypes
@@ -80,9 +81,27 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
+        if self.path.startswith('/scene/'):
+            return self.serve_scene()
         if self.path.startswith("/tiles/"):
             return self.serve_tile()
         return super().do_GET()
+
+    def serve_scene(self):
+        match = re.fullmatch(r'/scene/([0-9]{1,20})/([0-7])', self.path)
+        if not match or self.headers.get('X-Map-Scene') != '1' or not self.server.photos:
+            return self.send_error(404)
+        scene = self.server.photos.request(match[1], int(match[2]))
+        self.send_response(200)
+        self.send_header('Content-Type', 'image/jpeg' if scene.image else 'text/plain')
+        self.send_header('Content-Length', str(len(scene.image)))
+        self.send_header('X-Scene-State', scene.state)
+        self.send_header('X-Scene-Source', scene.source)
+        self.send_header('X-Scene-Page', str(scene.page))
+        self.send_header('X-Scene-Count', str(scene.count))
+        self.end_headers()
+        if scene.image:
+            self.wfile.write(scene.image)
 
     def serve_tile(self):
         rel = self.path[len("/tiles/"):].split("?")[0]
@@ -102,8 +121,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
 
-def start_server():
+def start_server(photos=None):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=WEB_DIR))
+    srv.photos = photos
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv.server_address[1]
 
@@ -146,7 +166,7 @@ class Api:
         self._revision = 0
         self._failed_keys = []
         self._overlay = Overlay(os.path.join(WEB_DIR, "data", "markers.json"), tile_path,
-                                self._minimize_for_game, self.load_user(), CACHE_DIR)
+                                self._minimize_for_game, self.load_user(), CACHE_DIR, self._toggle_marker)
 
     # ---- 内部
     def _get_hwnd(self):
@@ -159,9 +179,10 @@ class Api:
         if hwnd and self._visible and not user32.IsIconic(hwnd):
             user32.ShowWindowAsync(hwnd, 7)  # SW_SHOWMINNOACTIVE，不抢游戏焦点
 
-    def _toggle_marker(self):
-        mid = self._overlay.nearest()
+    def _toggle_marker(self, mid=None):
         if mid is None:
+            mid = self._overlay.nearest()
+        if mid is None or mid not in self._overlay.cards.markers:
             return
         with self._lock:
             data = self.load_user()
@@ -212,7 +233,7 @@ class Api:
     def save_app(self, app, revision):
         with self._lock:
             data = self.load_user()
-            # 网页最小化后定时器会降频，不能让旧进度覆盖热键刚写入的变更。
+            # 网页最小化后定时器会降频，不能让旧进度覆盖游戏内按钮或热键的变更。
             if revision != self._revision:
                 app['collected'] = data.get('app', {}).get('collected', {})
             data['app'] = app
@@ -227,6 +248,8 @@ class Api:
     def set_overlay(self, enabled):
         with self._lock:
             self._overlay.enabled = bool(enabled)
+            if not self._overlay.enabled:
+                self._overlay.navigate(None)
             data = self.load_user()
             data["overlay"] = self._overlay.enabled
             self._save_user(data)
@@ -235,11 +258,18 @@ class Api:
     def unbind(self):
         self._overlay.bound = None
 
+    def navigate(self, mid=None):
+        with self._lock:
+            return self._overlay.navigate(mid)
+
     def get_native_state(self, revision=-1):
         with self._lock:
             ov = self._overlay
+            destination = ov.destination
             state = {"opacity": self._opacity, "clickThrough": self._click_through,
                      "overlay": ov.enabled, "tracking": ov.status, "bound": bool(ov.bound),
+                     "destination": destination.mid if destination else "",
+                     "destinationName": destination.name if destination else "",
                      "lastMatch": ov.last_match, "revision": self._revision, "failedKeys": self._failed_keys}
             if revision != self._revision:
                 state["collected"] = self.load_user().get("app", {}).get("collected", {})
@@ -292,7 +322,7 @@ VK_M, VK_T, VK_UP, VK_DOWN = 0x4D, 0x54, 0x26, 0x28
 
 def hotkey_loop(api: Api):
     mods = MOD_ALT | MOD_CONTROL | MOD_NOREPEAT
-    keys = {1: VK_M, 2: VK_T, 3: VK_UP, 4: VK_DOWN, 5: ord("O"), 6: ord("B"), 7: ord("X")}
+    keys = {1: VK_M, 2: VK_T, 3: VK_UP, 4: VK_DOWN, 5: ord("O"), 6: ord("B"), 7: ord("X"), 8: ord("I")}
     for hid, vk in keys.items():
         if not user32.RegisterHotKey(None, hid, mods if vk not in (VK_UP, VK_DOWN) else (MOD_ALT | MOD_CONTROL), vk):
             api._failed_keys.append({VK_UP: '↑', VK_DOWN: '↓'}.get(vk, chr(vk)))
@@ -315,6 +345,8 @@ def hotkey_loop(api: Api):
                 api._overlay.bind()
             elif msg.wParam == 7:
                 api._toggle_marker()
+            elif msg.wParam == 8 and api._overlay.shown:
+                api._overlay.detail_key.set()
         except Exception as e:
             print("hotkey error:", e)
 
@@ -326,8 +358,8 @@ def main():
         user32.ShowWindowAsync(existing, 9)
         user32.SetForegroundWindow(existing)
         return
-    port = start_server()
     api = Api()
+    port = start_server(api._overlay.photos)
     saved = api.load_user().get("window", {})
     win = webview.create_window(
         TITLE,
@@ -346,7 +378,12 @@ def main():
     )
 
     def on_shown():
-        api._get_hwnd()
+        hwnd = api._get_hwnd()
+        # WebView 创建无边框窗口时会扣除一次系统边框。按实际客户区恢复，
+        # 避免每次重启都把较小的宽高再次写入存档。
+        if saved.get('w') and saved.get('h') and hwnd:
+            scale = user32.GetDpiForWindow(hwnd) / 96 or 1
+            api.resize(round(saved['w'] * scale), round(saved['h'] * scale))
         threading.Thread(target=hotkey_loop, args=(api,), daemon=True).start()
         threading.Thread(target=api._overlay.run, name="map-overlay", daemon=True).start()
 
